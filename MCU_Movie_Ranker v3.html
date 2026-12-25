@@ -1,0 +1,1575 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MCU Movie Ranker</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Oswald -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Oswald', 'sans-serif'],
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        body {
+            background-color: #090C12;
+            color: #F3F4F6;
+            background-image: radial-gradient(circle at 20% 10%, rgba(220, 38, 38, 0.08) 0%, transparent 45%);
+            min-height: 100vh;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .matchup-card {
+            transition: transform 0.15s ease, border-color 0.15s ease;
+        }
+        .matchup-card:active {
+            transform: scale(0.985);
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .matchup-card:hover {
+                border-color: #64748B;
+                transform: translateY(-2px);
+            }
+            .btn-pick:hover {
+                background-color: #EF4444;
+            }
+            .btn-unseen:hover {
+                background-color: #334155;
+                color: #FFFFFF;
+            }
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .fade-in {
+            animation: fadeIn 0.2s ease-out forwards;
+        }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #090C12; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    </style>
+</head>
+<body class="antialiased selection:bg-red-600 selection:text-white">
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-xs w-full px-4 sm:px-0"></div>
+
+    <!-- Generic Confirmation / Info Modal -->
+    <div id="modal-overlay" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl fade-in">
+            <h3 id="modal-title" class="text-xl font-display font-bold text-white mb-2"></h3>
+            <p id="modal-message" class="text-slate-300 text-sm mb-6 leading-relaxed"></p>
+            <div id="modal-actions" class="flex justify-end gap-2"></div>
+        </div>
+    </div>
+
+    <!-- Finish & Share Ranking Modal -->
+    <div id="share-modal-overlay" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full p-6 shadow-2xl fade-in space-y-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <span class="inline-block px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+                        Ready to Share
+                    </span>
+                    <h3 class="text-2xl font-display font-bold text-white leading-tight">
+                        Share <span id="share-player-name" class="text-red-400"></span>'s Ranking
+                    </h3>
+                    <p class="text-xs text-slate-400 mt-1">Send the Share Link or Compact Share Code to compile everyone into the Master List.</p>
+                </div>
+                <button type="button" id="btn-close-share-x" class="p-2 rounded-lg bg-slate-800 text-slate-400 hover:text-white text-sm leading-none">✕</button>
+            </div>
+
+            <!-- 1. One-Tap Share Link -->
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <label class="text-xs font-bold uppercase tracking-wider text-blue-400">1. One-Tap Share Link (?import=...)</label>
+                    <button type="button" id="btn-copy-link" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold">Copy Link</button>
+                </div>
+                <input id="share-link-output" readonly class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-[11px] font-mono text-slate-300 focus:outline-none">
+            </div>
+
+            <!-- 2. Compact Share Code -->
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <label class="text-xs font-bold uppercase tracking-wider text-slate-300">2. Compact Share Code</label>
+                    <button type="button" id="btn-copy-code" class="px-3 py-1.5 rounded-lg bg-slate-700 text-white text-xs font-bold">Copy Code</button>
+                </div>
+                <textarea id="share-code-output" readonly rows="2" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-[11px] font-mono text-slate-300 focus:outline-none resize-none"></textarea>
+            </div>
+
+            <!-- 3. Formatted Text Summary -->
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <label class="text-xs font-bold uppercase tracking-wider text-emerald-400">3. Formatted Text Summary</label>
+                    <button type="button" id="btn-copy-summary" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">Copy Summary</button>
+                </div>
+                <textarea id="share-summary-output" readonly rows="6" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-300 focus:outline-none"></textarea>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" id="btn-close-share" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-sm font-semibold">Close</button>
+                <button type="button" id="btn-share-to-master" class="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold">View Master List</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main App Container -->
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-8">
+
+        <!-- Header & Navigation Tabs -->
+        <header class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-800 mb-6">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-red-600 flex items-center justify-center shadow-lg shadow-red-900/30 shrink-0">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-2xl sm:text-3xl font-display font-bold tracking-wide text-white uppercase leading-none">
+                        MCU Movie <span class="text-red-500">Ranker</span>
+                    </h1>
+                    <p class="text-xs text-slate-400 mt-1">57 Films • IMDb-Weighted Insertion Ranking</p>
+                </div>
+            </div>
+
+            <nav class="flex bg-slate-900 p-1 rounded-xl border border-slate-800 self-start md:self-auto w-full md:w-auto">
+                <button type="button" id="tab-battle" class="flex-1 md:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors bg-red-600 text-white">
+                    Battle
+                </button>
+                <button type="button" id="tab-my-ranking" class="flex-1 md:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors text-slate-400 hover:text-white">
+                    My Ranking
+                </button>
+                <button type="button" id="tab-master" class="flex-1 md:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors text-slate-400 hover:text-white">
+                    Master List (<span id="saved-count-badge">0</span>)
+                </button>
+            </nav>
+        </header>
+
+        <!-- ==================== BATTLE TAB ==================== -->
+        <main id="view-battle" class="space-y-6">
+
+            <!-- Start / Resume Player Card -->
+            <section id="player-setup-card" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 max-w-xl mx-auto text-center shadow-xl fade-in space-y-6">
+                <div>
+                    <span class="inline-block px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-bold uppercase tracking-wider mb-3">
+                        IMDb-Weighted Insertion Mode
+                    </span>
+                    <h2 class="text-2xl sm:text-3xl font-display font-bold text-white mb-2">Who's Ranking Next?</h2>
+                    <p class="text-slate-400 text-sm">
+                        Each random challenger drops near its IMDb-weighted neighborhood (with a bit of randomness), then climbs up or slides down until it locks into its exact spot.
+                    </p>
+                </div>
+
+                <form id="player-setup-form" class="flex flex-col sm:flex-row gap-3">
+                    <input
+                        id="player-name-input"
+                        type="text"
+                        maxlength="32"
+                        autocomplete="off"
+                        placeholder="Enter your name..."
+                        class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-red-500"
+                    >
+                    <button id="btn-start-battles" type="submit" class="px-6 py-3 rounded-xl bg-red-600 text-white font-bold shadow-lg cursor-pointer">
+                        Start Battles
+                    </button>
+                </form>
+
+                <!-- Resume Saved Sessions -->
+                <div id="resume-container" class="hidden pt-4 border-t border-slate-800 text-left space-y-2.5">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Resume Saved Session</h3>
+                    <div id="resume-list" class="space-y-2"></div>
+                </div>
+            </section>
+
+            <!-- Active Battle Arena -->
+            <section id="battle-arena" class="hidden space-y-5 fade-in">
+                <!-- Status & Progress Bar -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-white">
+                                <span id="current-player-label"></span>
+                            </span>
+                            <span id="challenger-status" class="text-xs sm:text-sm font-semibold text-slate-300"></span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" id="btn-undo" disabled class="px-3 py-1.5 rounded-lg bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-slate-200 border border-slate-700">
+                                ↩ Undo
+                            </button>
+                            <button type="button" id="btn-open-share" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 text-xs font-bold text-emerald-300 border border-emerald-500/40">
+                                Finish &amp; Share Ranking
+                            </button>
+                            <button type="button" id="btn-switch-player" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-semibold text-slate-300 border border-slate-700">
+                                + Switch Player
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-xs text-slate-400 mb-1.5">
+                            <span id="contest-label" class="font-semibold text-white"></span>
+                            <span>
+                                Ranked: <strong id="stat-ranked" class="text-emerald-400">1</strong> •
+                                Remaining: <strong id="stat-remaining" class="text-slate-200">56</strong> •
+                                Unseen: <strong id="stat-unseen" class="text-slate-400">0</strong>
+                            </span>
+                        </div>
+                        <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                            <div id="progress-bar" class="h-full bg-red-600 transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Matchup Cards Grid (Identical Neutral Dark Slate + Red Buttons) -->
+                <div id="matchup-grid" class="grid grid-cols-1 md:grid-cols-11 gap-4 items-stretch">
+                    <!-- Left Card: Defender -->
+                    <div class="md:col-span-5 flex flex-col">
+                        <div id="card-defender" role="button" tabindex="0" class="matchup-card flex-1 bg-slate-900 border border-slate-700 rounded-2xl p-6 sm:p-8 flex flex-col justify-between cursor-pointer shadow-lg">
+                            <div>
+                                <div class="flex items-center justify-between gap-2 mb-4">
+                                    <span id="defender-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border border-slate-700 bg-slate-800 text-slate-300"></span>
+                                    <span id="defender-year" class="text-sm font-mono font-bold text-slate-400"></span>
+                                </div>
+                                <p id="defender-pos" class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2"></p>
+                                <h3 id="defender-title" class="text-2xl sm:text-3xl font-display font-bold text-white leading-tight"></h3>
+                            </div>
+                            <div class="mt-8 space-y-2.5">
+                                <button type="button" id="btn-pick-defender" class="btn-pick w-full py-3 rounded-xl bg-red-600 text-white font-bold text-sm shadow">
+                                    Pick Winner
+                                </button>
+                                <button type="button" id="btn-unseen-defender" class="btn-unseen w-full py-2.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold border border-slate-700">
+                                    Haven't Seen This
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Center VS Badge -->
+                    <div class="md:col-span-1 flex items-center justify-center py-1">
+                        <div class="w-11 h-11 rounded-full bg-slate-950 border border-slate-700 flex items-center justify-center">
+                            <span class="font-display font-bold text-slate-300 text-base">VS</span>
+                        </div>
+                    </div>
+
+                    <!-- Right Card: Challenger -->
+                    <div class="md:col-span-5 flex flex-col">
+                        <div id="card-challenger" role="button" tabindex="0" class="matchup-card flex-1 bg-slate-900 border border-slate-700 rounded-2xl p-6 sm:p-8 flex flex-col justify-between cursor-pointer shadow-lg">
+                            <div>
+                                <div class="flex items-center justify-between gap-2 mb-4">
+                                    <span id="challenger-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border border-slate-700 bg-slate-800 text-slate-300"></span>
+                                    <span id="challenger-year" class="text-sm font-mono font-bold text-slate-400"></span>
+                                </div>
+                                <p id="challenger-pos" class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1"></p>
+                                <p id="challenger-entry-meta" class="hidden text-[11px] font-mono text-slate-400 mb-2"></p>
+                                <h3 id="challenger-title" class="text-2xl sm:text-3xl font-display font-bold text-white leading-tight"></h3>
+                            </div>
+                            <div class="mt-8 space-y-2.5">
+                                <button type="button" id="btn-pick-challenger" class="btn-pick w-full py-3 rounded-xl bg-red-600 text-white font-bold text-sm shadow">
+                                    Pick Winner
+                                </button>
+                                <button type="button" id="btn-unseen-challenger" class="btn-unseen w-full py-2.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold border border-slate-700">
+                                    Haven't Seen This
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Completed State Card -->
+                <div id="battle-complete-card" class="hidden bg-slate-900 border border-slate-700 rounded-2xl p-8 text-center space-y-4">
+                    <div class="inline-flex w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-500/30 items-center justify-center text-2xl mx-auto">🎉</div>
+                    <h2 class="text-3xl font-display font-bold text-white">Your List Is Finalized!</h2>
+                    <p class="text-sm text-slate-400 max-w-md mx-auto">
+                        Every movie you've seen has been placed in exact order. Share your link or code to add your picks to the group Master List.
+                    </p>
+                    <div class="flex flex-wrap justify-center gap-3 pt-2">
+                        <button type="button" id="btn-complete-share" class="px-6 py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm shadow-lg">
+                            Finish &amp; Share Ranking
+                        </button>
+                        <button type="button" id="btn-complete-my-ranking" class="px-6 py-3 rounded-xl bg-slate-800 text-white font-semibold text-sm border border-slate-700">
+                            View My Ranking
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- ==================== MY RANKING TAB ==================== -->
+        <main id="view-my-ranking" class="hidden space-y-6 fade-in">
+            <div id="my-ranking-content"></div>
+        </main>
+
+        <!-- ==================== MASTER LIST TAB ==================== -->
+        <main id="view-master" class="hidden space-y-6 fade-in">
+            <!-- Header & Export Controls -->
+            <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-2xl font-display font-bold text-white tracking-wide">Master List &amp; Group Consensus</h2>
+                    <p class="text-xs sm:text-sm text-slate-400 mt-0.5">Compiles all saved and imported participants automatically using Average Rank &amp; Borda Count.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" id="btn-copy-gdoc" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs sm:text-sm font-semibold">
+                        Copy for Google Doc
+                    </button>
+                    <button type="button" id="btn-export-csv" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-semibold">
+                        Export CSV
+                    </button>
+                    <button type="button" id="btn-master-new-person" class="px-4 py-2 rounded-xl bg-red-600 text-white text-xs sm:text-sm font-semibold">
+                        + Start New Person
+                    </button>
+                </div>
+            </section>
+
+            <!-- Import Family Member Picks -->
+            <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+                <div>
+                    <h3 class="text-sm font-bold uppercase tracking-wider text-white">Import Family Member Picks</h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Paste one or more Share Codes or <code class="text-slate-300">?import=...</code> links (one per line) to add them to the group Master List.</p>
+                </div>
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <textarea id="import-codes-input" rows="2" placeholder="Paste Share Code(s) or full Share Link(s) here..." class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-500 font-mono focus:outline-none focus:ring-2 focus:ring-red-500"></textarea>
+                    <button type="button" id="btn-bulk-import" class="px-5 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs sm:text-sm font-bold shrink-0">
+                        Import to Master List
+                    </button>
+                </div>
+            </section>
+
+            <!-- View Switcher & Franchise Filter -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" id="filter-consensus" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-red-600 text-white">
+                        Group Consensus
+                    </button>
+                    <select id="player-selector" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none">
+                        <option value="consensus">View Individual Player...</option>
+                    </select>
+                </div>
+                <select id="franchise-filter" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none">
+                    <option value="ALL">All Franchises (57)</option>
+                    <option value="MCU">MCU (39)</option>
+                    <option value="Tobey Maguire Spider-Man">Tobey Maguire Spider-Man (3)</option>
+                    <option value="Andrew Garfield Spider-Man">Andrew Garfield Spider-Man (2)</option>
+                    <option value="Fox X-Men">Fox X-Men (13)</option>
+                </select>
+            </div>
+
+            <!-- Master Table -->
+            <section id="master-content-area" class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl"></section>
+
+            <!-- Selected Player's Unseen List -->
+            <section id="master-unseen-area" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-5">
+                <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300 mb-3">Haven't Seen List</h3>
+                <div id="master-unseen-tags" class="flex flex-wrap gap-2"></div>
+            </section>
+
+            <!-- Group Haven't Seen Tracker -->
+            <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+                <div>
+                    <h3 class="text-lg font-display font-bold text-white tracking-wide">Group Haven't Seen Tracker</h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Track the most-missed movies across everyone in the group and see each person's unseen list.</p>
+                </div>
+                <div id="most-missed-movies" class="space-y-2"></div>
+                <div class="border-t border-slate-800 pt-4">
+                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Per-Person Haven't Seen Lists</h4>
+                    <div id="per-person-unseen" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. MOVIE CATALOG (57 FILMS WITH IMDb RATINGS)
+        // ============================================================
+        const MOVIES = [
+            // MCU (39 films)
+            { id: 'mcu_1', title: 'Iron Man', year: 2008, universe: 'MCU', imdb: 7.9 },
+            { id: 'mcu_2', title: 'The Incredible Hulk', year: 2008, universe: 'MCU', imdb: 6.6 },
+            { id: 'mcu_3', title: 'Iron Man 2', year: 2010, universe: 'MCU', imdb: 6.9 },
+            { id: 'mcu_4', title: 'Thor', year: 2011, universe: 'MCU', imdb: 7.0 },
+            { id: 'mcu_5', title: 'Captain America: The First Avenger', year: 2011, universe: 'MCU', imdb: 6.9 },
+            { id: 'mcu_6', title: 'The Avengers', year: 2012, universe: 'MCU', imdb: 8.0 },
+            { id: 'mcu_7', title: 'Iron Man 3', year: 2013, universe: 'MCU', imdb: 7.1 },
+            { id: 'mcu_8', title: 'Thor: The Dark World', year: 2013, universe: 'MCU', imdb: 6.7 },
+            { id: 'mcu_9', title: 'Captain America: The Winter Soldier', year: 2014, universe: 'MCU', imdb: 7.7 },
+            { id: 'mcu_10', title: 'Guardians of the Galaxy', year: 2014, universe: 'MCU', imdb: 8.0 },
+            { id: 'mcu_11', title: 'Avengers: Age of Ultron', year: 2015, universe: 'MCU', imdb: 7.3 },
+            { id: 'mcu_12', title: 'Ant-Man', year: 2015, universe: 'MCU', imdb: 7.2 },
+            { id: 'mcu_13', title: 'Captain America: Civil War', year: 2016, universe: 'MCU', imdb: 7.8 },
+            { id: 'mcu_14', title: 'Doctor Strange', year: 2016, universe: 'MCU', imdb: 7.5 },
+            { id: 'mcu_15', title: 'Guardians of the Galaxy Vol. 2', year: 2017, universe: 'MCU', imdb: 7.6 },
+            { id: 'mcu_16', title: 'Spider-Man: Homecoming', year: 2017, universe: 'MCU', imdb: 7.4 },
+            { id: 'mcu_17', title: 'Thor: Ragnarok', year: 2017, universe: 'MCU', imdb: 7.9 },
+            { id: 'mcu_18', title: 'Black Panther', year: 2018, universe: 'MCU', imdb: 7.3 },
+            { id: 'mcu_19', title: 'Avengers: Infinity War', year: 2018, universe: 'MCU', imdb: 8.4 },
+            { id: 'mcu_20', title: 'Ant-Man and the Wasp', year: 2018, universe: 'MCU', imdb: 7.0 },
+            { id: 'mcu_21', title: 'Captain Marvel', year: 2019, universe: 'MCU', imdb: 6.8 },
+            { id: 'mcu_22', title: 'Avengers: Endgame', year: 2019, universe: 'MCU', imdb: 8.4 },
+            { id: 'mcu_23', title: 'Spider-Man: Far From Home', year: 2019, universe: 'MCU', imdb: 7.4 },
+            { id: 'mcu_24', title: 'Black Widow', year: 2021, universe: 'MCU', imdb: 6.6 },
+            { id: 'mcu_25', title: 'Shang-Chi and the Legend of the Ten Rings', year: 2021, universe: 'MCU', imdb: 7.3 },
+            { id: 'mcu_26', title: 'Eternals', year: 2021, universe: 'MCU', imdb: 6.2 },
+            { id: 'mcu_27', title: 'Spider-Man: No Way Home', year: 2021, universe: 'MCU', imdb: 8.2 },
+            { id: 'mcu_28', title: 'Doctor Strange in the Multiverse of Madness', year: 2022, universe: 'MCU', imdb: 6.9 },
+            { id: 'mcu_29', title: 'Thor: Love and Thunder', year: 2022, universe: 'MCU', imdb: 6.2 },
+            { id: 'mcu_30', title: 'Black Panther: Wakanda Forever', year: 2022, universe: 'MCU', imdb: 6.6 },
+            { id: 'mcu_31', title: 'Ant-Man and the Wasp: Quantumania', year: 2023, universe: 'MCU', imdb: 6.0 },
+            { id: 'mcu_32', title: 'Guardians of the Galaxy Vol. 3', year: 2023, universe: 'MCU', imdb: 7.9 },
+            { id: 'mcu_33', title: 'The Marvels', year: 2023, universe: 'MCU', imdb: 5.5 },
+            { id: 'mcu_34', title: 'Deadpool & Wolverine', year: 2024, universe: 'MCU', imdb: 7.5 },
+            { id: 'mcu_35', title: 'Captain America: Brave New World', year: 2025, universe: 'MCU', imdb: 5.8 },
+            { id: 'mcu_36', title: 'Thunderbolts*', year: 2025, universe: 'MCU', imdb: 7.1 },
+            { id: 'mcu_37', title: 'The Fantastic Four: First Steps', year: 2025, universe: 'MCU', imdb: 6.9 },
+            { id: 'mcu_38', title: 'Spider-Man: Brand New Day', year: 2026, universe: 'MCU', imdb: 7.4 },
+            { id: 'mcu_39', title: 'Avengers: Doomsday', year: 2026, universe: 'MCU', imdb: 7.8 },
+
+            // Tobey Maguire Spider-Man (3 films)
+            { id: 'raimi_1', title: 'Spider-Man', year: 2002, universe: 'Tobey Maguire Spider-Man', imdb: 7.4 },
+            { id: 'raimi_2', title: 'Spider-Man 2', year: 2004, universe: 'Tobey Maguire Spider-Man', imdb: 7.5 },
+            { id: 'raimi_3', title: 'Spider-Man 3', year: 2007, universe: 'Tobey Maguire Spider-Man', imdb: 6.3 },
+
+            // Andrew Garfield Spider-Man (2 films)
+            { id: 'webb_1', title: 'The Amazing Spider-Man', year: 2012, universe: 'Andrew Garfield Spider-Man', imdb: 6.9 },
+            { id: 'webb_2', title: 'The Amazing Spider-Man 2', year: 2014, universe: 'Andrew Garfield Spider-Man', imdb: 6.6 },
+
+            // Fox X-Men (13 films)
+            { id: 'xmen_1', title: 'X-Men', year: 2000, universe: 'Fox X-Men', imdb: 7.3 },
+            { id: 'xmen_2', title: 'X2: X-Men United', year: 2003, universe: 'Fox X-Men', imdb: 7.4 },
+            { id: 'xmen_3', title: 'X-Men: The Last Stand', year: 2006, universe: 'Fox X-Men', imdb: 6.6 },
+            { id: 'xmen_4', title: 'X-Men Origins: Wolverine', year: 2009, universe: 'Fox X-Men', imdb: 6.5 },
+            { id: 'xmen_5', title: 'X-Men: First Class', year: 2011, universe: 'Fox X-Men', imdb: 7.7 },
+            { id: 'xmen_6', title: 'The Wolverine', year: 2013, universe: 'Fox X-Men', imdb: 6.7 },
+            { id: 'xmen_7', title: 'X-Men: Days of Future Past', year: 2014, universe: 'Fox X-Men', imdb: 7.9 },
+            { id: 'xmen_8', title: 'Deadpool', year: 2016, universe: 'Fox X-Men', imdb: 8.0 },
+            { id: 'xmen_9', title: 'X-Men: Apocalypse', year: 2016, universe: 'Fox X-Men', imdb: 6.8 },
+            { id: 'xmen_10', title: 'Logan', year: 2017, universe: 'Fox X-Men', imdb: 8.1 },
+            { id: 'xmen_11', title: 'Deadpool 2', year: 2018, universe: 'Fox X-Men', imdb: 7.6 },
+            { id: 'xmen_12', title: 'Dark Phoenix', year: 2019, universe: 'Fox X-Men', imdb: 5.7 },
+            { id: 'xmen_13', title: 'The New Mutants', year: 2020, universe: 'Fox X-Men', imdb: 5.3 }
+        ];
+
+        const MOVIE_MAP = Object.fromEntries(MOVIES.map(m => [m.id, m]));
+
+        // ============================================================
+        // 2. STATE & LOCALSTORAGE HELPERS
+        // ============================================================
+        const STORAGE_KEY = 'mcu_movie_ranker_sessions_v2';
+        let sessions = [];
+        let currentSessionId = null;
+        let masterFilter = 'consensus';
+
+        function shuffleArray(arr) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        function loadSessions() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        sessions = parsed;
+                        updateSavedBadge();
+                        return;
+                    }
+                }
+
+                // Fallback: migrate sessions from any previous storage key
+                const legacyKeys = [
+                    'mcu_movie_ranker_sessions_v1',
+                    'mcu_movie_ranker_sessions',
+                    'multiverse_movie_ranker_sessions',
+                    'movie_ranker_sessions'
+                ];
+                for (const key of legacyKeys) {
+                    const legacyRaw = localStorage.getItem(key);
+                    if (!legacyRaw) continue;
+                    const parsed = JSON.parse(legacyRaw);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        sessions = parsed;
+                        saveSessions();
+                        showToast('Recovered your previous saved sessions!', 'success');
+                        break;
+                    }
+                }
+            } catch (err) {
+                console.error('Failed to load sessions:', err);
+                sessions = [];
+            }
+            updateSavedBadge();
+        }
+
+        function saveSessions() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+            } catch (err) {
+                console.error('Failed to save sessions:', err);
+            }
+            updateSavedBadge();
+        }
+
+        function updateSavedBadge() {
+            const badge = document.getElementById('saved-count-badge');
+            if (badge) badge.textContent = sessions.length;
+        }
+
+        function getCurrentSession() {
+            return sessions.find(s => s.id === currentSessionId) || null;
+        }
+
+        // ============================================================
+        // 3. UI HELPERS (Toasts, Modals, Tabs, Focus Reset)
+        // ============================================================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const colors = {
+                success: 'bg-emerald-600 border-emerald-400/40 text-white',
+                warning: 'bg-red-600 border-red-400/40 text-white',
+                info: 'bg-slate-800 border-slate-600 text-white'
+            };
+            const el = document.createElement('div');
+            el.className = `px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold shadow-xl fade-in ${colors[type] || colors.info}`;
+            el.textContent = message;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => el.remove(), 260);
+            }, 2500);
+        }
+
+        function showModal(title, message, actions = []) {
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-message').textContent = message;
+            const actionsEl = document.getElementById('modal-actions');
+            actionsEl.innerHTML = '';
+            actions.forEach(action => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.textContent = action.label;
+                btn.className = action.className || 'px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-sm font-semibold';
+                btn.addEventListener('click', () => {
+                    closeModal();
+                    if (typeof action.onClick === 'function') action.onClick();
+                });
+                actionsEl.appendChild(btn);
+            });
+            const overlay = document.getElementById('modal-overlay');
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+        }
+
+        function closeModal() {
+            const overlay = document.getElementById('modal-overlay');
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+        }
+
+        function clearActiveFocus() {
+            if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                document.activeElement.blur();
+            }
+        }
+
+        function switchTab(tab) {
+            clearActiveFocus();
+            const views = {
+                battle: document.getElementById('view-battle'),
+                'my-ranking': document.getElementById('view-my-ranking'),
+                master: document.getElementById('view-master')
+            };
+            const tabs = {
+                battle: document.getElementById('tab-battle'),
+                'my-ranking': document.getElementById('tab-my-ranking'),
+                master: document.getElementById('tab-master')
+            };
+
+            Object.keys(views).forEach(key => {
+                if (key === tab) {
+                    views[key].classList.remove('hidden');
+                    tabs[key].className = 'flex-1 md:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors bg-red-600 text-white';
+                } else {
+                    views[key].classList.add('hidden');
+                    tabs[key].className = 'flex-1 md:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors text-slate-400 hover:text-white';
+                }
+            });
+
+            if (tab === 'my-ranking') renderMyRanking();
+            if (tab === 'master') renderMasterDoc();
+            if (tab === 'battle') {
+                if (getCurrentSession()) {
+                    document.getElementById('player-setup-card').classList.add('hidden');
+                    document.getElementById('battle-arena').classList.remove('hidden');
+                    renderBattleUI();
+                } else {
+                    document.getElementById('battle-arena').classList.add('hidden');
+                    document.getElementById('player-setup-card').classList.remove('hidden');
+                    renderResumeList();
+                }
+            }
+        }
+
+        // ============================================================
+        // 4. IMDb-WEIGHTED DUAL-DIRECTION INSERTION SORT
+        // ============================================================
+        function getImdbWeightedEntryIndex(rankedList, challengerId) {
+            const len = rankedList.length;
+            if (len === 0) return 0;
+            if (len === 1) return 1;
+
+            const challengerImdb = MOVIE_MAP[challengerId]?.imdb ?? 7.0;
+            let idealIndex = 0;
+            for (let i = 0; i < len; i++) {
+                const imdb = MOVIE_MAP[rankedList[i]]?.imdb ?? 7.0;
+                if (imdb >= challengerImdb) idealIndex++;
+            }
+
+            // Add ±22% random variance of current list length for variety
+            const maxSpread = Math.max(1, Math.round(len * 0.22));
+            const offset = Math.floor(Math.random() * (maxSpread * 2 + 1)) - maxSpread;
+
+            // Clamp between 1 (at least one movie above to test first) and len (bottom)
+            return Math.max(1, Math.min(len, idealIndex + offset));
+        }
+
+        function setupNextChallengerState(session) {
+            if (session.queue.length === 0) {
+                session.challenger = null;
+                session.entryIndex = 0;
+                session.compareIndex = -1;
+                session.direction = 'init';
+                session.completed = true;
+                return;
+            }
+            session.challenger = session.queue.shift();
+            if (session.rankedList.length === 0) {
+                session.rankedList.push(session.challenger);
+                setupNextChallengerState(session);
+                return;
+            }
+            const entryIndex = getImdbWeightedEntryIndex(session.rankedList, session.challenger);
+            session.entryIndex = entryIndex;
+            session.direction = 'init';
+            // Always test the movie directly ABOVE the entry index first
+            session.compareIndex = Math.max(0, entryIndex - 1);
+        }
+
+        function createNewSession(name) {
+            const shuffledIds = shuffleArray(MOVIES.map(m => m.id));
+            const firstId = shuffledIds.shift();
+            const session = {
+                id: 's_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                name,
+                createdAt: new Date().toISOString(),
+                rankedList: [firstId],
+                queue: shuffledIds,
+                challenger: null,
+                entryIndex: 1,
+                compareIndex: 0,
+                direction: 'init',
+                unseenIds: [],
+                completed: false,
+                history: []
+            };
+            setupNextChallengerState(session);
+            return session;
+        }
+
+        function pushHistorySnapshot(session) {
+            session.history.push({
+                rankedList: [...session.rankedList],
+                queue: [...session.queue],
+                challenger: session.challenger,
+                entryIndex: session.entryIndex,
+                compareIndex: session.compareIndex,
+                direction: session.direction,
+                unseenIds: [...session.unseenIds],
+                completed: session.completed
+            });
+            if (session.history.length > 60) session.history.shift();
+        }
+
+        function handleStartPlayer(event) {
+            if (event && typeof event.preventDefault === 'function') event.preventDefault();
+            const input = document.getElementById('player-name-input');
+            const name = input ? input.value.trim() : '';
+            if (!name) {
+                showToast('Please enter a name to start.', 'warning');
+                if (input) input.focus();
+                return;
+            }
+            const newSession = createNewSession(name);
+            sessions.push(newSession);
+            currentSessionId = newSession.id;
+            saveSessions();
+
+            input.value = '';
+            document.getElementById('player-setup-card').classList.add('hidden');
+            document.getElementById('battle-arena').classList.remove('hidden');
+            renderBattleUI();
+            showToast(`Started ranking for ${name}!`, 'success');
+        }
+
+        function resumeSession(sessionId) {
+            const session = sessions.find(s => s.id === sessionId);
+            if (!session) return;
+            currentSessionId = session.id;
+            document.getElementById('player-setup-card').classList.add('hidden');
+            document.getElementById('battle-arena').classList.remove('hidden');
+            renderBattleUI();
+        }
+
+        function switchToSetupScreen() {
+            clearActiveFocus();
+            currentSessionId = null;
+            document.getElementById('battle-arena').classList.add('hidden');
+            document.getElementById('player-setup-card').classList.remove('hidden');
+            renderResumeList();
+        }
+
+        function pickChallenger() {
+            clearActiveFocus();
+            const session = getCurrentSession();
+            if (!session || session.completed || !session.challenger) return;
+
+            pushHistorySnapshot(session);
+
+            if (session.direction === 'down') {
+                // Challenger beat the movie below it -> lock directly ABOVE that movie
+                session.rankedList.splice(session.compareIndex, 0, session.challenger);
+                setupNextChallengerState(session);
+            } else {
+                // 'init' or 'up': Challenger beat the movie above it -> keep climbing up
+                session.direction = 'up';
+                session.compareIndex -= 1;
+                if (session.compareIndex < 0) {
+                    const topTitle = MOVIE_MAP[session.challenger]?.title || 'Movie';
+                    session.rankedList.unshift(session.challenger);
+                    showToast(`${topTitle} claimed #1!`, 'success');
+                    setupNextChallengerState(session);
+                }
+            }
+
+            saveSessions();
+            renderBattleUI();
+        }
+
+        function pickDefender() {
+            clearActiveFocus();
+            const session = getCurrentSession();
+            if (!session || session.completed || !session.challenger) return;
+
+            pushHistorySnapshot(session);
+
+            if (session.direction === 'up') {
+                // Lost while climbing up -> lock directly below this defender
+                session.rankedList.splice(session.compareIndex + 1, 0, session.challenger);
+                setupNextChallengerState(session);
+            } else if (session.direction === 'init') {
+                // Lost the initial check -> flip to sliding DOWN
+                const belowIndex = session.compareIndex + 1;
+                if (belowIndex >= session.rankedList.length) {
+                    session.rankedList.push(session.challenger);
+                    setupNextChallengerState(session);
+                } else {
+                    session.direction = 'down';
+                    session.compareIndex = belowIndex;
+                }
+            } else {
+                // 'down': Lost to the movie below it -> keep sliding down
+                session.compareIndex += 1;
+                if (session.compareIndex >= session.rankedList.length) {
+                    session.rankedList.push(session.challenger);
+                    setupNextChallengerState(session);
+                }
+            }
+
+            saveSessions();
+            renderBattleUI();
+        }
+
+        function markUnseenChallenger() {
+            clearActiveFocus();
+            const session = getCurrentSession();
+            if (!session || session.completed || !session.challenger) return;
+
+            pushHistorySnapshot(session);
+            const id = session.challenger;
+            if (!session.unseenIds.includes(id)) session.unseenIds.push(id);
+            showToast(`Marked "${MOVIE_MAP[id]?.title}" as Haven't Seen`, 'info');
+            setupNextChallengerState(session);
+
+            saveSessions();
+            renderBattleUI();
+        }
+
+        function markUnseenDefender() {
+            clearActiveFocus();
+            const session = getCurrentSession();
+            if (!session || session.completed || !session.challenger) return;
+
+            pushHistorySnapshot(session);
+            const defenderId = session.rankedList[session.compareIndex];
+            if (!session.unseenIds.includes(defenderId)) session.unseenIds.push(defenderId);
+            session.rankedList.splice(session.compareIndex, 1);
+            showToast(`Marked "${MOVIE_MAP[defenderId]?.title}" as Haven't Seen`, 'info');
+
+            if (session.rankedList.length === 0) {
+                session.rankedList.push(session.challenger);
+                setupNextChallengerState(session);
+            } else if (session.direction === 'down') {
+                if (session.compareIndex >= session.rankedList.length) {
+                    session.rankedList.push(session.challenger);
+                    setupNextChallengerState(session);
+                }
+            } else {
+                session.compareIndex -= 1;
+                if (session.compareIndex < 0) {
+                    session.rankedList.unshift(session.challenger);
+                    setupNextChallengerState(session);
+                }
+            }
+
+            saveSessions();
+            renderBattleUI();
+        }
+
+        function undoLastAction() {
+            clearActiveFocus();
+            const session = getCurrentSession();
+            if (!session || !session.history || session.history.length === 0) return;
+
+            const prev = session.history.pop();
+            session.rankedList = prev.rankedList;
+            session.queue = prev.queue;
+            session.challenger = prev.challenger;
+            session.entryIndex = prev.entryIndex ?? 1;
+            session.compareIndex = prev.compareIndex;
+            session.direction = prev.direction || 'init';
+            session.unseenIds = prev.unseenIds;
+            session.completed = prev.completed;
+
+            saveSessions();
+            renderBattleUI();
+            showToast('Last step undone.', 'info');
+        }
+
+        // ============================================================
+        // 5. BATTLE & MY RANKING RENDERING
+        // ============================================================
+        function renderResumeList() {
+            const container = document.getElementById('resume-container');
+            const list = document.getElementById('resume-list');
+            const active = sessions.filter(s => Array.isArray(s.rankedList) && !s.isImported);
+
+            if (active.length === 0) {
+                container.classList.add('hidden');
+                return;
+            }
+            container.classList.remove('hidden');
+            list.innerHTML = active.map(s => {
+                const status = s.completed
+                    ? `Completed (${s.rankedList.length} ranked)`
+                    : `${s.rankedList.length} ranked • ${s.queue.length + (s.challenger ? 1 : 0)} left`;
+                return `
+                    <div class="flex items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5">
+                        <div class="min-w-0">
+                            <div class="text-sm font-bold text-white truncate">${s.name}</div>
+                            <div class="text-[11px] text-slate-400">${status}</div>
+                        </div>
+                        <button type="button" data-resume-id="${s.id}" class="btn-resume px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white border border-slate-700 shrink-0">
+                            ${s.completed ? 'Open' : 'Resume'}
+                        </button>
+                    </div>
+                `;
+            }).join('');
+
+            list.querySelectorAll('.btn-resume').forEach(btn => {
+                btn.addEventListener('click', () => resumeSession(btn.getAttribute('data-resume-id')));
+            });
+        }
+
+        function renderBattleUI() {
+            const session = getCurrentSession();
+            if (!session) return;
+
+            document.getElementById('current-player-label').textContent = session.name;
+            document.getElementById('btn-undo').disabled = !session.history || session.history.length === 0;
+
+            const rankedCount = session.rankedList.length;
+            const remainingCount = session.queue.length + (session.challenger ? 1 : 0);
+            const unseenCount = session.unseenIds.length;
+            const doneCount = rankedCount + unseenCount;
+            const pct = Math.round((doneCount / MOVIES.length) * 100);
+
+            document.getElementById('stat-ranked').textContent = rankedCount;
+            document.getElementById('stat-remaining').textContent = remainingCount;
+            document.getElementById('stat-unseen').textContent = unseenCount;
+            document.getElementById('progress-bar').style.width = `${pct}%`;
+
+            const grid = document.getElementById('matchup-grid');
+            const completeCard = document.getElementById('battle-complete-card');
+
+            if (session.completed || !session.challenger) {
+                grid.classList.add('hidden');
+                completeCard.classList.remove('hidden');
+                document.getElementById('challenger-status').textContent = 'All movies ranked!';
+                document.getElementById('contest-label').textContent = '100% Complete';
+                return;
+            }
+
+            grid.classList.remove('hidden');
+            completeCard.classList.add('hidden');
+
+            const challengerNumber = rankedCount + 1;
+            const totalActive = MOVIES.length - unseenCount;
+            const targetPos = session.compareIndex + 1;
+            const direction = session.direction || 'init';
+
+            document.getElementById('challenger-status').textContent = `Challenger ${challengerNumber} of ${totalActive}`;
+            document.getElementById('contest-label').textContent = direction === 'down'
+                ? `Sliding down • Battling #${targetPos}`
+                : `Battling for #${targetPos}`;
+
+            const defender = MOVIE_MAP[session.rankedList[session.compareIndex]];
+            const challenger = MOVIE_MAP[session.challenger];
+
+            document.getElementById('defender-badge').textContent = defender.universe;
+            document.getElementById('defender-year').textContent = defender.year;
+            document.getElementById('defender-pos').textContent = `Currently #${targetPos}`;
+            document.getElementById('defender-title').textContent = defender.title;
+
+            document.getElementById('challenger-badge').textContent = challenger.universe;
+            document.getElementById('challenger-year').textContent = challenger.year;
+            document.getElementById('challenger-pos').textContent = direction === 'down'
+                ? `Challenger • Sliding vs #${targetPos}`
+                : direction === 'up'
+                    ? `Challenger • Climbing for #${targetPos}`
+                    : `Challenger • Testing #${targetPos}`;
+
+            const entryMetaEl = document.getElementById('challenger-entry-meta');
+            const entrySpot = (session.entryIndex ?? session.compareIndex + 1) + 1;
+            const challengerImdb = typeof challenger.imdb === 'number' ? challenger.imdb.toFixed(1) : '—';
+            entryMetaEl.textContent = `Dropped in at #${entrySpot} • IMDb ${challengerImdb}`;
+            entryMetaEl.classList.remove('hidden');
+
+            document.getElementById('challenger-title').textContent = challenger.title;
+        }
+
+        function renderMyRanking() {
+            const container = document.getElementById('my-ranking-content');
+            const session = getCurrentSession();
+
+            if (!session) {
+                container.innerHTML = `
+                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-10 text-center space-y-4">
+                        <p class="text-slate-400 text-sm">Start or resume a session in the Battle tab to see your concrete ordered list.</p>
+                        <button type="button" id="btn-my-go-battle" class="px-5 py-2.5 rounded-xl bg-red-600 text-white text-sm font-bold">Go to Battle Tab</button>
+                    </div>
+                `;
+                document.getElementById('btn-my-go-battle').addEventListener('click', () => switchTab('battle'));
+                return;
+            }
+
+            const rankedMovies = session.rankedList.map(id => MOVIE_MAP[id]).filter(Boolean);
+            const unseenMovies = session.unseenIds.map(id => MOVIE_MAP[id]).filter(Boolean);
+
+            container.innerHTML = `
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <h2 class="text-2xl font-display font-bold text-white">${session.name}'s Current Ranking</h2>
+                        <p class="text-xs text-slate-400 mt-0.5">${rankedMovies.length} movies placed • ${session.queue.length + (session.challenger ? 1 : 0)} remaining • ${unseenMovies.length} Haven't Seen</p>
+                    </div>
+                    <button type="button" id="btn-my-share" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-bold shrink-0">
+                        Finish &amp; Share Ranking
+                    </button>
+                </div>
+
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-950 border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                                    <th class="py-3 px-4 w-16">Rank</th>
+                                    <th class="py-3 px-4">Movie</th>
+                                    <th class="py-3 px-4">Year</th>
+                                    <th class="py-3 px-4">Universe</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800/70 text-sm">
+                                ${rankedMovies.map((m, i) => `
+                                    <tr>
+                                        <td class="py-3 px-4 font-bold text-slate-200">#${i + 1}</td>
+                                        <td class="py-3 px-4 font-semibold text-white">${m.title}</td>
+                                        <td class="py-3 px-4 font-mono text-xs text-slate-400">${m.year}</td>
+                                        <td class="py-3 px-4 text-xs text-slate-300">${m.universe}</td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+                    <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300 mb-3">Haven't Seen (${unseenMovies.length})</h3>
+                    ${unseenMovies.length > 0
+                        ? `<div class="flex flex-wrap gap-2">${unseenMovies.map(m => `<span class="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs text-slate-300">${m.title} (${m.year})</span>`).join('')}</div>`
+                        : `<p class="text-xs text-slate-500">You haven't marked any movies as Haven't Seen yet.</p>`
+                    }
+                </div>
+            `;
+
+            document.getElementById('btn-my-share').addEventListener('click', openShareRankingModal);
+        }
+
+        // ============================================================
+        // 6. SHARING, ENCODING / DECODING & AUTO-IMPORT
+        // ============================================================
+        function copyTextSafe(text, successMsg = 'Copied to clipboard!') {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                showToast(successMsg, 'success');
+            } catch (err) {
+                showToast('Could not copy text.', 'warning');
+            }
+            document.body.removeChild(ta);
+        }
+
+        function encodeShareCode(session) {
+            const payload = {
+                v: 2,
+                n: session.name,
+                r: session.rankedList,
+                u: session.unseenIds
+            };
+            const json = JSON.stringify(payload);
+            const bytes = new TextEncoder().encode(json);
+            let binary = '';
+            for (let i = 0; i < bytes.length; i++) {
+                binary += String.fromCharCode(bytes[i]);
+            }
+            return btoa(binary)
+                .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+
+        function decodeShareCode(raw) {
+            if (!raw || typeof raw !== 'string') return null;
+            let code = raw.trim();
+            if (!code) return null;
+
+            // Extract import token if a full URL or surrounding text was pasted
+            if (code.includes('import=')) {
+                const match = code.match(/[?&]import=([^&#\s]+)/i);
+                if (match && match[1]) {
+                    try {
+                        code = decodeURIComponent(match[1]);
+                    } catch (_) {
+                        code = match[1];
+                    }
+                }
+            }
+
+            // Strip any accidental whitespace, quotes, or line breaks
+            code = code.replace(/[\s"'<>]+/g, '');
+            if (!code) return null;
+
+            try {
+                let b64 = code.replace(/-/g, '+').replace(/_/g, '/');
+                while (b64.length % 4) b64 += '=';
+                const binary = atob(b64);
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) {
+                    bytes[i] = binary.charCodeAt(i);
+                }
+                const json = new TextDecoder().decode(bytes);
+                const data = JSON.parse(json);
+                if (!data || typeof data.n !== 'string' || !Array.isArray(data.r) || !Array.isArray(data.u)) {
+                    return null;
+                }
+                return data;
+            } catch (err) {
+                console.error('decodeShareCode failed:', err);
+                return null;
+            }
+        }
+
+        function buildImportedSession(data) {
+            return {
+                id: 'imp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                name: data.n,
+                createdAt: new Date().toISOString(),
+                rankedList: data.r.filter(id => MOVIE_MAP[id]),
+                queue: [],
+                challenger: null,
+                entryIndex: 0,
+                compareIndex: -1,
+                direction: 'init',
+                unseenIds: data.u.filter(id => MOVIE_MAP[id]),
+                completed: true,
+                isImported: true,
+                history: []
+            };
+        }
+
+        function buildTextSummary(session) {
+            const ranked = session.rankedList.map(id => MOVIE_MAP[id]).filter(Boolean);
+            const unseen = session.unseenIds.map(id => MOVIE_MAP[id]).filter(Boolean);
+            let text = `${session.name.toUpperCase()}'S MCU MOVIE RANKER LIST\n`;
+            text += `(${ranked.length} movies ranked)\n`;
+            text += `------------------------------------\n`;
+            ranked.forEach((m, i) => {
+                text += `${i + 1}. ${m.title} (${m.year}) [${m.universe}]\n`;
+            });
+            if (unseen.length > 0) {
+                text += `\nHaven't Seen (${unseen.length}):\n`;
+                unseen.forEach(m => { text += `• ${m.title} (${m.year})\n`; });
+            }
+            return text;
+        }
+
+        function openShareRankingModal() {
+            const session = getCurrentSession();
+            if (!session) return;
+            const code = encodeShareCode(session);
+            const baseUrl = window.location.href.split('?')[0].split('#')[0];
+            const shareLink = `${baseUrl}?import=${encodeURIComponent(code)}`;
+
+            document.getElementById('share-player-name').textContent = session.name;
+            document.getElementById('share-link-output').value = shareLink;
+            document.getElementById('share-code-output').value = code;
+            document.getElementById('share-summary-output').value = buildTextSummary(session);
+
+            const overlay = document.getElementById('share-modal-overlay');
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+        }
+
+        function closeShareModal() {
+            const overlay = document.getElementById('share-modal-overlay');
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+        }
+
+        function handleBulkImport() {
+            const input = document.getElementById('import-codes-input');
+            const lines = input.value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            if (lines.length === 0) {
+                showToast('Paste a Share Code or Link first.', 'warning');
+                return;
+            }
+            let added = 0;
+            let failed = 0;
+            lines.forEach(line => {
+                const data = decodeShareCode(line);
+                if (!data) { failed++; return; }
+                sessions.push(buildImportedSession(data));
+                added++;
+            });
+            if (added > 0) {
+                saveSessions();
+                input.value = '';
+                masterFilter = 'consensus';
+                renderMasterDoc();
+                showToast(`Imported ${added} ranking${added > 1 ? 's' : ''}!`, 'success');
+            }
+            if (failed > 0) {
+                showToast(`${failed} line${failed > 1 ? 's' : ''} could not be read.`, 'warning');
+            }
+        }
+
+        function checkUrlImportParam() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const raw = params.get('import');
+                if (!raw) return;
+                const data = decodeShareCode(raw);
+                if (!data) return;
+
+                showModal(
+                    `Import ${data.n}'s Ranking?`,
+                    `This link contains ${data.n}'s ranking (${data.r.length} movies ranked, ${data.u.length} Haven't Seen). Add it to your Master List?`,
+                    [
+                        {
+                            label: 'Ignore',
+                            onClick: () => window.history.replaceState({}, document.title, window.location.pathname)
+                        },
+                        {
+                            label: 'Import to Master List',
+                            className: 'px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-bold',
+                            onClick: () => {
+                                sessions.push(buildImportedSession(data));
+                                saveSessions();
+                                window.history.replaceState({}, document.title, window.location.pathname);
+                                switchTab('master');
+                                showToast(`Imported ${data.n} into the Master List!`, 'success');
+                            }
+                        }
+                    ]
+                );
+            } catch (err) {
+                console.error('URL import error:', err);
+            }
+        }
+
+        // ============================================================
+        // 7. MASTER LIST (BORDA COUNT / AVERAGE RANK) & EXPORTS
+        // ============================================================
+        function computeConsensusList(franchiseFilter) {
+            const totalMovies = MOVIES.length;
+            return MOVIES
+                .filter(m => franchiseFilter === 'ALL' || m.universe === franchiseFilter)
+                .map(m => {
+                    let rankSum = 0;
+                    let bordaSum = 0;
+                    let voters = 0;
+                    let unseenCount = 0;
+
+                    sessions.forEach(s => {
+                        if (s.unseenIds.includes(m.id)) {
+                            unseenCount++;
+                        } else {
+                            const idx = s.rankedList.indexOf(m.id);
+                            if (idx !== -1) {
+                                rankSum += (idx + 1);
+                                bordaSum += (totalMovies - idx);
+                                voters++;
+                            }
+                        }
+                    });
+
+                    const avgRank = voters > 0 ? +(rankSum / voters).toFixed(1) : null;
+                    return { ...m, avgRank, bordaSum, voters, unseenCount };
+                })
+                .sort((a, b) => {
+                    if (a.voters === 0 && b.voters === 0) return a.year - b.year;
+                    if (a.voters === 0) return 1;
+                    if (b.voters === 0) return -1;
+                    if (a.avgRank !== b.avgRank) return a.avgRank - b.avgRank;
+                    return b.bordaSum - a.bordaSum;
+                });
+        }
+
+        function renderUnseenTracker() {
+            const missedContainer = document.getElementById('most-missed-movies');
+            const perPersonContainer = document.getElementById('per-person-unseen');
+
+            if (sessions.length === 0) {
+                missedContainer.innerHTML = `<p class="text-xs text-slate-500">No participants yet.</p>`;
+                perPersonContainer.innerHTML = '';
+                return;
+            }
+
+            const missed = MOVIES.map(m => ({
+                ...m,
+                missedBy: sessions.filter(s => s.unseenIds.includes(m.id)).map(s => s.name)
+            }))
+            .filter(m => m.missedBy.length > 0)
+            .sort((a, b) => b.missedBy.length - a.missedBy.length);
+
+            if (missed.length === 0) {
+                missedContainer.innerHTML = `<p class="text-xs text-emerald-400 font-semibold">Everyone has seen every movie!</p>`;
+            } else {
+                missedContainer.innerHTML = missed.slice(0, 12).map(m => {
+                    const pct = Math.round((m.missedBy.length / sessions.length) * 100);
+                    return `
+                        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                            <div class="flex items-center justify-between gap-2 mb-1">
+                                <span class="text-xs font-bold text-white">${m.title} <span class="text-slate-500 font-normal">(${m.year})</span></span>
+                                <span class="text-[11px] font-bold text-slate-300">${m.missedBy.length}/${sessions.length} missed</span>
+                            </div>
+                            <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mb-1.5">
+                                <div class="h-full bg-red-600" style="width:${pct}%"></div>
+                            </div>
+                            <div class="text-[11px] text-slate-400">Missed by: ${m.missedBy.join(', ')}</div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            perPersonContainer.innerHTML = sessions.map(s => {
+                const unseen = s.unseenIds.map(id => MOVIE_MAP[id]).filter(Boolean);
+                return `
+                    <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <span class="text-xs font-bold text-white">${s.name}</span>
+                            <span class="text-[11px] text-slate-400">${unseen.length} unseen</span>
+                        </div>
+                        <div class="text-[11px] text-slate-300 leading-relaxed">
+                            ${unseen.length > 0 ? unseen.map(m => m.title).join(', ') : '<span class="text-emerald-400">Seen all 57 movies!</span>'}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderMasterDoc() {
+            const franchiseFilter = document.getElementById('franchise-filter').value;
+            const playerSelector = document.getElementById('player-selector');
+            const consensusBtn = document.getElementById('filter-consensus');
+            const contentArea = document.getElementById('master-content-area');
+            const unseenArea = document.getElementById('master-unseen-area');
+
+            consensusBtn.className = masterFilter === 'consensus'
+                ? 'px-3.5 py-2 rounded-xl text-xs font-bold bg-red-600 text-white'
+                : 'px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-300';
+
+            playerSelector.innerHTML = `<option value="consensus">View Individual Player...</option>` +
+                sessions.map(s => `<option value="${s.id}" ${masterFilter === s.id ? 'selected' : ''}>${s.name} (${s.rankedList.length} ranked)</option>`).join('');
+
+            renderUnseenTracker();
+
+            if (sessions.length === 0) {
+                contentArea.innerHTML = `
+                    <div class="p-12 text-center space-y-4">
+                        <p class="text-slate-400 text-sm">No rankings saved yet. Start a session or paste a family member's Share Code above.</p>
+                        <button type="button" id="btn-empty-battle" class="px-5 py-2.5 rounded-xl bg-red-600 text-white text-sm font-bold">Start Ranking</button>
+                    </div>
+                `;
+                document.getElementById('btn-empty-battle').addEventListener('click', () => switchTab('battle'));
+                unseenArea.classList.add('hidden');
+                return;
+            }
+
+            if (masterFilter === 'consensus') {
+                unseenArea.classList.add('hidden');
+                const rows = computeConsensusList(franchiseFilter);
+                contentArea.innerHTML = `
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-950 border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                                    <th class="py-3 px-4 w-14">Rank</th>
+                                    <th class="py-3 px-4">Movie</th>
+                                    <th class="py-3 px-4">Universe</th>
+                                    <th class="py-3 px-4 text-right">Avg Rank</th>
+                                    <th class="py-3 px-4 text-right">Borda Pts</th>
+                                    <th class="py-3 px-4 text-right">Voters</th>
+                                    <th class="py-3 px-4 text-right">Unseen</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800/70 text-sm">
+                                ${rows.map((m, idx) => `
+                                    <tr>
+                                        <td class="py-3 px-4 font-bold text-slate-200">#${idx + 1}</td>
+                                        <td class="py-3 px-4 font-semibold text-white">${m.title} <span class="text-xs text-slate-500 font-normal">(${m.year})</span></td>
+                                        <td class="py-3 px-4 text-xs text-slate-300">${m.universe}</td>
+                                        <td class="py-3 px-4 text-right font-mono font-bold text-emerald-400">${m.avgRank !== null ? '#' + m.avgRank : '—'}</td>
+                                        <td class="py-3 px-4 text-right font-mono text-slate-200">${m.bordaSum}</td>
+                                        <td class="py-3 px-4 text-right text-slate-300">${m.voters}</td>
+                                        <td class="py-3 px-4 text-right text-slate-500">${m.unseenCount}</td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+            } else {
+                const player = sessions.find(s => s.id === masterFilter);
+                if (!player) { masterFilter = 'consensus'; renderMasterDoc(); return; }
+
+                const list = player.rankedList
+                    .map(id => MOVIE_MAP[id])
+                    .filter(m => m && (franchiseFilter === 'ALL' || m.universe === franchiseFilter));
+
+                contentArea.innerHTML = `
+                    <div class="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-2">
+                        <span class="text-sm font-bold text-white">${player.name}'s Ranking <span class="text-slate-400 font-normal">(${player.rankedList.length} ranked)</span></span>
+                        <button type="button" id="btn-delete-player" class="text-xs text-red-400 font-semibold">Delete Player</button>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-950 border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                                    <th class="py-3 px-4 w-16">Rank</th>
+                                    <th class="py-3 px-4">Movie</th>
+                                    <th class="py-3 px-4">Year</th>
+                                    <th class="py-3 px-4">Universe</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800/70 text-sm">
+                                ${list.map((m, idx) => `
+                                    <tr>
+                                        <td class="py-3 px-4 font-bold text-slate-200">#${idx + 1}</td>
+                                        <td class="py-3 px-4 font-semibold text-white">${m.title}</td>
+                                        <td class="py-3 px-4 font-mono text-xs text-slate-400">${m.year}</td>
+                                        <td class="py-3 px-4 text-xs text-slate-300">${m.universe}</td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+
+                document.getElementById('btn-delete-player').addEventListener('click', () => {
+                    showModal('Delete Player?', `Remove ${player.name} from the Master List?`, [
+                        { label: 'Cancel' },
+                        {
+                            label: 'Delete',
+                            className: 'px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold',
+                            onClick: () => {
+                                sessions = sessions.filter(s => s.id !== player.id);
+                                if (currentSessionId === player.id) switchToSetupScreen();
+                                saveSessions();
+                                masterFilter = 'consensus';
+                                renderMasterDoc();
+                                showToast('Player removed.', 'info');
+                            }
+                        }
+                    ]);
+                });
+
+                const unseen = player.unseenIds.map(id => MOVIE_MAP[id]).filter(Boolean);
+                if (unseen.length > 0) {
+                    unseenArea.classList.remove('hidden');
+                    document.getElementById('master-unseen-tags').innerHTML = unseen
+                        .map(m => `<span class="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs text-slate-300">${m.title} (${m.year})</span>`)
+                        .join('');
+                } else {
+                    unseenArea.classList.add('hidden');
+                }
+            }
+        }
+
+        function copyForGoogleDoc() {
+            if (sessions.length === 0) {
+                showToast('No rankings to copy yet.', 'warning');
+                return;
+            }
+            const consensus = computeConsensusList('ALL');
+            let text = `MCU MOVIE RANKER — MASTER LIST\n`;
+            text += `Generated: ${new Date().toLocaleDateString()} | Participants: ${sessions.length}\n`;
+            text += `Scoring: Average Rank & Borda Count\n`;
+            text += `================================================\n\n`;
+            text += `GROUP MASTER LIST\n`;
+            consensus.forEach((m, i) => {
+                text += `${i + 1}. ${m.title} (${m.year}) [${m.universe}] — Avg Rank: ${m.avgRank !== null ? '#' + m.avgRank : 'N/A'} | Borda: ${m.bordaSum} | Voters: ${m.voters} | Unseen: ${m.unseenCount}\n`;
+            });
+            text += `\n`;
+            sessions.forEach(s => {
+                text += `------------------------------------------------\n`;
+                text += buildTextSummary(s) + `\n`;
+            });
+            copyTextSafe(text, 'Copied formatted Master List for Google Docs!');
+        }
+
+        function exportCSV() {
+            if (sessions.length === 0) {
+                showToast('No rankings to export yet.', 'warning');
+                return;
+            }
+            const consensus = computeConsensusList('ALL');
+            const headers = ['Group Rank', 'Movie', 'Year', 'Universe', 'Avg Rank', 'Borda Points', 'Voters', 'Unseen Count', ...sessions.map(s => `${s.name} Rank`)];
+            const lines = [headers.map(h => `"${h}"`).join(',')];
+            consensus.forEach((m, i) => {
+                const row = [
+                    i + 1,
+                    `"${m.title.replace(/"/g, '""')}"`,
+                    m.year,
+                    `"${m.universe}"`,
+                    m.avgRank !== null ? m.avgRank : 'N/A',
+                    m.bordaSum,
+                    m.voters,
+                    m.unseenCount,
+                    ...sessions.map(s => {
+                        if (s.unseenIds.includes(m.id)) return '"Unseen"';
+                        const idx = s.rankedList.indexOf(m.id);
+                        return idx !== -1 ? idx + 1 : '""';
+                    })
+                ];
+                lines.push(row.join(','));
+            });
+            const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'mcu-movie-ranker-master-list.csv';
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('CSV exported!', 'success');
+        }
+
+        // ============================================================
+        // 8. INITIALIZATION & EVENT WIRING
+        // ============================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            loadSessions();
+            renderResumeList();
+
+            // Navigation tabs
+            document.getElementById('tab-battle').addEventListener('click', () => switchTab('battle'));
+            document.getElementById('tab-my-ranking').addEventListener('click', () => switchTab('my-ranking'));
+            document.getElementById('tab-master').addEventListener('click', () => switchTab('master'));
+
+            // Start Battles form & button
+            const setupForm = document.getElementById('player-setup-form');
+            const startBtn = document.getElementById('btn-start-battles');
+            setupForm.addEventListener('submit', handleStartPlayer);
+            startBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                handleStartPlayer(e);
+            });
+
+            // Battle controls
+            document.getElementById('btn-undo').addEventListener('click', undoLastAction);
+            document.getElementById('btn-open-share').addEventListener('click', openShareRankingModal);
+            document.getElementById('btn-switch-player').addEventListener('click', switchToSetupScreen);
+            document.getElementById('btn-complete-share').addEventListener('click', openShareRankingModal);
+            document.getElementById('btn-complete-my-ranking').addEventListener('click', () => switchTab('my-ranking'));
+
+            // Matchup cards & buttons
+            document.getElementById('card-defender').addEventListener('click', pickDefender);
+            document.getElementById('btn-pick-defender').addEventListener('click', (e) => { e.stopPropagation(); pickDefender(); });
+            document.getElementById('btn-unseen-defender').addEventListener('click', (e) => { e.stopPropagation(); markUnseenDefender(); });
+
+            document.getElementById('card-challenger').addEventListener('click', pickChallenger);
+            document.getElementById('btn-pick-challenger').addEventListener('click', (e) => { e.stopPropagation(); pickChallenger(); });
+            document.getElementById('btn-unseen-challenger').addEventListener('click', (e) => { e.stopPropagation(); markUnseenChallenger(); });
+
+            // Share modal
+            document.getElementById('btn-close-share-x').addEventListener('click', closeShareModal);
+            document.getElementById('btn-close-share').addEventListener('click', closeShareModal);
+            document.getElementById('btn-share-to-master').addEventListener('click', () => { closeShareModal(); switchTab('master'); });
+            document.getElementById('btn-copy-link').addEventListener('click', () => copyTextSafe(document.getElementById('share-link-output').value, 'Share Link copied!'));
+            document.getElementById('btn-copy-code').addEventListener('click', () => copyTextSafe(document.getElementById('share-code-output').value, 'Share Code copied!'));
+            document.getElementById('btn-copy-summary').addEventListener('click', () => copyTextSafe(document.getElementById('share-summary-output').value, 'Summary copied!'));
+
+            // Master List controls
+            document.getElementById('btn-copy-gdoc').addEventListener('click', copyForGoogleDoc);
+            document.getElementById('btn-export-csv').addEventListener('click', exportCSV);
+            document.getElementById('btn-master-new-person').addEventListener('click', () => { switchTab('battle'); switchToSetupScreen(); });
+            document.getElementById('btn-bulk-import').addEventListener('click', handleBulkImport);
+            document.getElementById('filter-consensus').addEventListener('click', () => { masterFilter = 'consensus'; renderMasterDoc(); });
+            document.getElementById('player-selector').addEventListener('change', (e) => { masterFilter = e.target.value; renderMasterDoc(); });
+            document.getElementById('franchise-filter').addEventListener('change', renderMasterDoc);
+
+            // Auto-import ?import=...
+            checkUrlImportParam();
+        });
+    </script>
+</body>
+</html>
